@@ -1,0 +1,675 @@
+-- Dungeon Quest Auto Farm - Mobile No GUI Version with Auto Retry
+repeat task.wait() until game:IsLoaded()
+
+--Locals
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Player = Players.LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local WaitingToTp = false
+local GreggCoin,RealCoin = false,nil
+local oldTick = tick()
+local BestDungeon,BestDifficulty = "Desert Temple","Easy"
+local NameHideName,NameHideTitle = "Float.Balls","🤖"
+local LastPlayerPos,StuckTime = Vector3.zero,0
+local PlayerGui = Player.PlayerGui
+local OldName,OldTitle
+
+-- Auto Settings (Everything enabled by default)
+local Settings = {
+    AutoFarm={Enabled=true,Delay=2,Distance=6,UseSkills=true,RaidFarm=false},
+    Dungeon={Enabled=true,EnabledBest=true,Name="",Difficulty="",Mode="Normal",RaidEnabled=false,RaidName="",Tier="1"},
+    Misc={AutoRetry=true,GetGreggCoin=true,NameHide=true,RejoinIfStuck=true,RejoinStuckDelay=120,HideSpellEffects=true,HideMaps=true,CleanWorkspace=true},
+}
+
+local DungeonLevels = {
+    ["0"] = {["Dungeon"] = "Desert Temple", ["Easy"] = 0, ["Medium"] = 5, ["Hard"] = 15},
+    ["30"] = {["Dungeon"] = "Winter Outpost", ["Easy"] = 30, ["Medium"] = 40, ["Hard"] = 50},
+    ["60"] = {["Dungeon"] = "Pirate Island", ["Insane"] = 60, ["Nightmare"] = 65},
+    ["70"] = {["Dungeon"] = "King's Castle", ["Insane"] = 70, ["Nightmare"] = 75},
+    ["80"] = {["Dungeon"] = "The Underworld", ["Insane"] = 80, ["Nightmare"] = 85},
+    ["90"] = {["Dungeon"] = "Samurai Palace", ["Insane"] = 90, ["Nightmare"] = 95},
+    ["100"] = {["Dungeon"] = "The Canals", ["Insane"] = 100, ["Nightmare"] = 105},
+    ["110"] = {["Dungeon"] = "Ghastly Harbor", ["Insane"] = 110, ["Nightmare"] = 115},
+    ["120"] = {["Dungeon"] = "Steampunk Sewers", ["Insane"] = 120, ["Nightmare"] = 125},
+    ["135"] = {["Dungeon"] = "Orbital Outpost", ["Insane"] = 135, ["Nightmare"] = 140},
+    ["150"] = {["Dungeon"] = "Volcanic Chambers", ["Insane"] = 150, ["Nightmare"] = 155},   
+    ["160"] = {["Dungeon"] = "Aquatic Temple", ["Insane"] = 160, ["Nightmare"] = 165},
+    ["170"] = {["Dungeon"] = "Enchanted Forest", ["Insane"] = 170, ["Nightmare"] = 175},
+    ["180"] = {["Dungeon"] = "Northern Lands", ["Insane"] = 180, ["Nightmare"] = 185},
+    ["190"] = {["Dungeon"] = "Gilded Skies", ["Insane"] = 190, ["Nightmare"] = 195},
+    ["200"] = {["Dungeon"] = "Yokai Peak", ["Insane"] = 200, ["Nightmare"] = 205},
+    ["210"] = {["Dungeon"] = "Abyssal Void", ["Insane"] = 210, ["Nightmare"] = 215},
+}
+
+local RemoteCodes = {
+    ["DungeonRetryBridge"]="/",
+    ["CharacterSelection"]="M",
+    ["PartySystem"]="d", 
+    ["Cutscene"]="\184",
+    ["Intro"]="5",
+    ["DungeonHandler"]=";",
+    ["Abilities"]="G"
+}
+
+local Functions = {}
+
+-- Workspace Cleaner - Remove models and things except parts and baseplates inside workspace.map
+local WorkspaceCleaner = {}
+WorkspaceCleaner.enabled = true
+
+function WorkspaceCleaner.cleanWorkspace()
+    if not Settings.Misc.CleanWorkspace then return end
+    
+    for _, obj in pairs(workspace:GetDescendants()) do
+        -- Skip anything inside workspace.map
+        if not obj:IsDescendantOf(workspace:FindFirstChild("map")) then
+            -- Remove models that aren't characters or important game objects
+            if obj:IsA("Model") then
+                if not obj:FindFirstChildOfClass("Humanoid") and 
+                   not string.find(obj.Name:lower(), "enemy") and 
+                   not string.find(obj.Name:lower(), "mob") and 
+                   not string.find(obj.Name:lower(), "boss") and
+                   not string.find(obj.Name:lower(), "coin") and
+                   not string.find(obj.Name:lower(), "barrier") and
+                   not string.find(obj.Name:lower(), "spawn") and
+                   not string.find(obj.Name:lower(), "checkpoint") and
+                   not string.find(obj.Name:lower(), "door") and
+                   not string.find(obj.Name:lower(), "portal") and
+                   not obj:IsDescendantOf(Player.Character) then
+                    
+                    obj:Destroy()
+                end
+            -- Remove other unnecessary objects
+            elseif (obj:IsA("Part") or obj:IsA("MeshPart") or obj:IsA("UnionOperation")) and
+                   not string.find(obj.Name:lower(), "enemy") and 
+                   not string.find(obj.Name:lower(), "mob") and 
+                   not string.find(obj.Name:lower(), "boss") and
+                   not string.find(obj.Name:lower(), "coin") and
+                   not string.find(obj.Name:lower(), "barrier") and
+                   not string.find(obj.Name:lower(), "spawn") and
+                   not string.find(obj.Name:lower(), "checkpoint") and
+                   not string.find(obj.Name:lower(), "door") and
+                   not string.find(obj.Name:lower(), "portal") and
+                   obj.Name ~= "HumanoidRootPart" and
+                   obj.Name ~= "Head" and
+                   obj.Name ~= "Torso" and
+                   obj.Name ~= "Left Arm" and
+                   obj.Name ~= "Right Arm" and
+                   obj.Name ~= "Left Leg" and
+                   obj.Name ~= "Right Leg" and
+                   not obj:IsDescendantOf(Player.Character) then
+                
+                obj:Destroy()
+            elseif obj:IsA("ParticleEmitter") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+                if not obj:IsDescendantOf(Player.Character) then
+                    obj:Destroy()
+                end
+            elseif obj:IsA("Decal") and not obj:IsDescendantOf(workspace:FindFirstChild("map")) then
+                obj:Destroy()
+            end
+        end
+    end
+end
+
+function WorkspaceCleaner.toggleCleanWorkspace()
+    Settings.Misc.CleanWorkspace = not Settings.Misc.CleanWorkspace
+    if Settings.Misc.CleanWorkspace then
+        WorkspaceCleaner.cleanWorkspace()
+        print("Workspace cleaning: ON")
+    else
+        print("Workspace cleaning: OFF")
+    end
+end
+
+-- Map Hiding System
+local MapHider = {}
+MapHider.enabled = true
+
+function MapHider.toggleHideAll()
+    MapHider.enabled = not MapHider.enabled
+    if MapHider.enabled then
+        MapHider.hideAllMapObjects()
+        print("Map hiding: ON")
+    else
+        MapHider.showAllMapObjects()
+        print("Map hiding: OFF")
+    end
+end
+
+function MapHider.hideAllMapObjects()
+    for _, obj in pairs(workspace:GetDescendants()) do
+        if obj:IsA("Part") or obj:IsA("MeshPart") or obj:IsA("UnionOperation") then
+            if not string.find(obj.Name:lower(), "enemy") and 
+               not string.find(obj.Name:lower(), "mob") and 
+               not string.find(obj.Name:lower(), "boss") and
+               not string.find(obj.Name:lower(), "coin") and
+               not string.find(obj.Name:lower(), "barrier") and
+               not string.find(obj.Name:lower(), "spawn") and
+               not string.find(obj.Name:lower(), "checkpoint") and
+               not string.find(obj.Name:lower(), "door") and
+               not string.find(obj.Name:lower(), "portal") and
+               obj.Name ~= "HumanoidRootPart" and
+               obj.Name ~= "Head" and
+               obj.Name ~= "Torso" and
+               obj.Name ~= "Left Arm" and
+               obj.Name ~= "Right Arm" and
+               obj.Name ~= "Left Leg" and
+               obj.Name ~= "Right Leg" then
+                
+                if not obj:GetAttribute("OriginalTransparency") then
+                    obj:SetAttribute("OriginalTransparency", obj.Transparency)
+                end
+                if not obj:GetAttribute("OriginalCanCollide") then
+                    obj:SetAttribute("OriginalCanCollide", obj.CanCollide)
+                end
+                
+                obj.Transparency = 0.9
+                obj.CanCollide = false
+            end
+        elseif obj:IsA("ParticleEmitter") or obj:IsA("Fire") or obj:IsA("Smoke") then
+            if not obj:GetAttribute("OriginalEnabled") then
+                obj:SetAttribute("OriginalEnabled", obj.Enabled)
+            end
+            obj.Enabled = false
+        elseif obj:IsA("Decal") then
+            if not obj:GetAttribute("OriginalTransparency") then
+                obj:SetAttribute("OriginalTransparency", obj.Transparency)
+            end
+            obj.Transparency = 1
+        end
+    end
+end
+
+function MapHider.showAllMapObjects()
+    for _, obj in pairs(workspace:GetDescendants()) do
+        if obj:GetAttribute("OriginalTransparency") then
+            obj.Transparency = obj:GetAttribute("OriginalTransparency")
+        end
+        if obj:GetAttribute("OriginalCanCollide") then
+            obj.CanCollide = obj:GetAttribute("OriginalCanCollide")
+        end
+        if obj:GetAttribute("OriginalEnabled") then
+            obj.Enabled = obj:GetAttribute("OriginalEnabled")
+        end
+    end
+end
+
+-- Mouse Click Simulation for Retry Button
+local MouseSimulator = {}
+MouseSimulator.enabled = true
+
+function MouseSimulator.simulateMouseClick(guiObject)
+    if not guiObject or not guiObject:IsA("GuiObject") then
+        return false
+    end
+    
+    -- Method 1: Try to fire the Activated event (for buttons)
+    if guiObject:IsA("TextButton") or guiObject:IsA("ImageButton") then
+        if guiObject:FindFirstChild("Activated") then
+            guiObject.Activated:Fire()
+            print("[Mouse Simulator] Fired Activated event on: " .. guiObject.Name)
+            return true
+        end
+        
+        -- Method 2: Try MouseButton1Click
+        if guiObject:FindFirstChild("MouseButton1Click") then
+            guiObject.MouseButton1Click:Fire()
+            print("[Mouse Simulator] Fired MouseButton1Click on: " .. guiObject.Name)
+            return true
+        end
+        
+        -- Method 3: Try to trigger the remote event directly
+        local success = pcall(function()
+            game:GetService("ReplicatedStorage").dataRemoteEvent:FireServer({
+                [1] = {["\3"] = "vote", ["vote"] = true},
+                [2] = RemoteCodes["DungeonRetryBridge"]
+            })
+            print("[Mouse Simulator] Fired remote event for retry")
+            return true
+        end)
+        
+        if success then return true end
+    end
+    
+    return false
+end
+
+function MouseSimulator.getRetryButton()
+    -- Try multiple paths to find the retry button
+    local paths = {
+        "RetryVote.Frame.Retry",
+        "RetryVote.Frame.Yes",
+        "RetryVote.Retry",
+        "RetryVote.Yes",
+        "RetryVote.Frame.VoteFrame.Retry",
+        "RetryVote.Frame.VoteFrame.Yes"
+    }
+    
+    for _, path in ipairs(paths) do
+        local success, result = pcall(function()
+            local current = Player.PlayerGui
+            for part in path:gmatch("[^.]+") do
+                current = current:WaitForChild(part)
+            end
+            return current
+        end)
+        
+        if success and result then
+            print("[Mouse Simulator] Found retry button at: " .. path)
+            return result
+        end
+    end
+    
+    return nil
+end
+
+function MouseSimulator.clickRetryWithMouseSimulation()
+    local retryButton = MouseSimulator.getRetryButton()
+    if retryButton then
+        -- Simulate mouse entering the button
+        if retryButton:IsA("GuiObject") and retryButton:FindFirstChild("MouseEnter") then
+            retryButton.MouseEnter:Fire()
+        end
+        
+        -- Wait a tiny bit to simulate human-like behavior
+        task.wait(0.1)
+        
+        -- Simulate the actual click
+        local clickSuccess = MouseSimulator.simulateMouseClick(retryButton)
+        
+        -- Simulate mouse leaving the button
+        if retryButton:IsA("GuiObject") and retryButton:FindFirstChild("MouseLeave") then
+            retryButton.MouseLeave:Fire()
+        end
+        
+        if clickSuccess then
+            print("[Mouse Simulator] Successfully clicked retry button with mouse simulation")
+            return true
+        end
+    end
+    
+    -- Fallback: Direct remote event
+    local fallbackSuccess = pcall(function()
+        game:GetService("ReplicatedStorage").dataRemoteEvent:FireServer({
+            [1] = {["\3"] = "vote", ["vote"] = true},
+            [2] = RemoteCodes["DungeonRetryBridge"]
+        })
+        print("[Mouse Simulator] Used fallback remote event")
+        return true
+    end)
+    
+    return fallbackSuccess
+end
+
+-- Auto Retry System
+local AutoRetry = {}
+AutoRetry.enabled = true
+
+function AutoRetry.setupMobileRetry()
+    -- Listen for retry votes automatically
+    if Player.PlayerGui:FindFirstChild("RetryVote") then
+        Player.PlayerGui.RetryVote:GetPropertyChangedSignal("Enabled"):Connect(function()
+            if Player.PlayerGui.RetryVote.Enabled and AutoRetry.enabled then
+                task.wait(0.5) -- Wait a bit for the GUI to fully load
+                MouseSimulator.clickRetryWithMouseSimulation()
+            end
+        end)
+    end
+    
+    -- Auto start dungeons when ready
+    spawn(function()
+        while true do
+            task.wait(1)
+            if Player.PlayerGui:FindFirstChild("HUD") and Player.PlayerGui.HUD:FindFirstChild("Mobile") then
+                local startButton = Player.PlayerGui.HUD.Mobile.StartButton
+                if startButton and startButton.Visible == true then
+                    -- Simulate click on start button too
+                    local clickSuccess = MouseSimulator.simulateMouseClick(startButton)
+                    if not clickSuccess then
+                        -- Fallback to remote event
+                        game:GetService("ReplicatedStorage").dataRemoteEvent:FireServer({
+                            [1] = {[utf8.char(3)] = "vote", ["vote"] = true},
+                            [2] = utf8.char(28)
+                        })
+                    end
+                    if game:GetService("ReplicatedStorage"):FindFirstChild("remotes") and game:GetService("ReplicatedStorage").remotes:FindFirstChild("changeStartValue") then
+                        game:GetService("ReplicatedStorage").remotes.changeStartValue:FireServer()
+                    end
+                    print("[Auto Start] Started dungeon with mouse simulation")
+                end
+            end
+        end
+    end)
+end
+
+--Functions
+Player.CharacterAdded:Connect(function(char)
+    Character = char
+    repeat task.wait() until Character:FindFirstChild("HumanoidRootPart")
+end)
+
+function Functions:DoSkills(RepeatCount)
+    for i, v in pairs(Player.Backpack:GetChildren()) do
+        for i = 0,RepeatCount do
+            task.spawn(function()
+                if v:FindFirstChild("cooldown") and v.cooldown.Value and (v:FindFirstChild("abilityEvent") or v:FindFirstChild("spellEvent")) then
+                    (v:FindFirstChild("abilityEvent") or v:FindFirstChild("spellEvent")):FireServer()
+                elseif v:FindFirstChild("cooldown") and v.cooldown.Value then
+                    game:GetService("ReplicatedStorage"):WaitForChild("dataRemoteEvent"):FireServer({[1] = {["\t"] = v},[2] = RemoteCodes["Abilities"]})
+                end
+            end)
+        end
+    end
+    task.wait()
+end
+
+function Functions:Teleport(Cframe)
+    if not Character:FindFirstChild("HumanoidRootPart") then return end
+    LastPlayerPos = Character:GetPivot().p
+    if WaitingToTp == true then return end
+    local bodyPosition = Character.HumanoidRootPart:FindFirstChildOfClass("BodyPosition")
+    local bodyGyro = Character.HumanoidRootPart:FindFirstChildOfClass("BodyGyro")
+    if not Character.HumanoidRootPart:FindFirstChildOfClass("BodyGyro") then
+        bodyGyro = Instance.new("BodyGyro")
+        bodyGyro.MaxTorque = Vector3.new(400000, 400000, 400000);bodyGyro.CFrame = Character.HumanoidRootPart.CFrame;bodyGyro.D = 500;bodyGyro.Parent = Character.HumanoidRootPart
+    end
+    if not Character.HumanoidRootPart:FindFirstChildOfClass("BodyPosition") then
+        bodyPosition = Instance.new("BodyPosition")
+        bodyPosition.MaxForce = Vector3.new(400000, 400000, 400000);bodyPosition.Position = Cframe.Position;bodyPosition.D = 300;bodyPosition.Parent = Character.HumanoidRootPart;Character.HumanoidRootPart.Velocity = Vector3.zero
+    end
+    local oldTime = tick()
+    WaitingToTp = true
+    Character.HumanoidRootPart.Anchored = false
+    repeat task.wait()
+        if Character:FindFirstChild("HumanoidRootPart") and bodyPosition ~= nil and bodyGyro ~= nil then
+            Character:PivotTo(CFrame.new(Cframe.p + Vector3.new(0, Settings.AutoFarm.Distance * 2, 0))* CFrame.Angles(math.rad(90), 0, 0))
+            bodyPosition.Position = Cframe.Position + Vector3.new(0, Settings.AutoFarm.Distance * 2, 0)
+            bodyGyro.CFrame = CFrame.new(Character:GetPivot().p, Cframe.Position) * CFrame.Angles(math.rad(90), 0, 0)
+        end
+    until tick() - oldTime >= Settings.AutoFarm.Delay or not Character:FindFirstChild("HumanoidRootPart")
+    WaitingToTp = false
+    if Character:FindFirstChild("HumanoidRootPart") then
+        Character.HumanoidRootPart.Anchored = true
+        bodyPosition:Destroy()
+    end
+end
+
+function Functions:GetEnemies()
+    if not workspace:FindFirstChild("dungeon") then 
+        return workspace:FindFirstChild("enemies"):GetChildren()
+    end
+    for i, v in pairs(workspace.dungeon:GetChildren()) do
+        if v:FindFirstChild("enemyFolder") and v.enemyFolder:FindFirstChildOfClass("Model") then
+            return v.enemyFolder:GetChildren()
+        end
+    end
+    return nil
+end
+
+function Functions:GetClosestEnemy()
+    if not Character:FindFirstChild("HumanoidRootPart") then return end
+    if Functions:GetEnemies() == nil then return end
+
+    local closestEnemy = nil
+    local highestHealthEnemy = nil
+    local shortestDistance = math.huge
+    local maxHealth = -math.huge
+    for _, v in pairs(Functions:GetEnemies()) do
+        local enemyPosition = v:FindFirstChild("HumanoidRootPart") and v.HumanoidRootPart.Position
+        local enemyHumanoid = v:FindFirstChild("Humanoid")
+        if enemyPosition and enemyHumanoid then
+            local distance = (Character.HumanoidRootPart.Position - enemyPosition).Magnitude
+            if distance < shortestDistance or (distance == shortestDistance and enemyHumanoid.MaxHealth > maxHealth) then
+                shortestDistance = distance
+                closestEnemy = v
+                maxHealth = enemyHumanoid.MaxHealth
+            end
+        end
+    end
+
+    return closestEnemy
+end
+
+function Functions:GetBestDungeon()
+    local highestLevelDungeon = 0
+    for i, v in pairs(DungeonLevels) do
+        if Player.leaderstats.Level.Value >= tonumber(i) then
+            if tonumber(i) > highestLevelDungeon then
+                highestLevelDungeon = tonumber(i)
+                if v["Nightmare"] and Player.leaderstats.Level.Value >= v["Nightmare"] then
+                    BestDungeon = v["Dungeon"];BestDifficulty = "Nightmare"
+                elseif v["Insane"] and Player.leaderstats.Level.Value >= v["Insane"] then
+                    BestDungeon = v["Dungeon"];BestDifficulty = "Insane"
+                elseif v["Hard"] and Player.leaderstats.Level.Value >= v["Hard"] then
+                    BestDungeon = v["Dungeon"];BestDifficulty = "Hard"
+                elseif v["Medium"] and Player.leaderstats.Level.Value >= v["Medium"] then
+                    BestDungeon = v["Dungeon"];BestDifficulty = "Medium"
+                elseif v["Easy"] and Player.leaderstats.Level.Value >= v["Easy"] then
+                    BestDungeon = v["Dungeon"];BestDifficulty = "Easy"
+                end
+            end
+        end
+    end
+end
+
+-- FPS Boost and Spell Effect Hiding Functions
+local function ApplyFPSBoost()
+    settings().Rendering.QualityLevel = 1
+    game:GetService("Lighting").GlobalShadows = false
+    game:GetService("Lighting").Technology = Enum.Technology.Compatibility
+    
+    if workspace:FindFirstChildOfClass("Terrain") then
+        workspace.Terrain.Decoration = false
+        workspace.Terrain.WaterReflection = false
+        workspace.Terrain.WaterWave = false
+    end
+end
+
+local function HideSpellEffects()
+    if not Settings.Misc.HideSpellEffects then return end
+    
+    local projectilesFolder = game:GetService("ReplicatedStorage"):FindFirstChild("projectiles")
+    if projectilesFolder then
+        for _, projectile in pairs(projectilesFolder:GetDescendants()) do
+            if projectile:IsA("Part") or projectile:IsA("MeshPart") then
+                projectile.Transparency = 1
+            elseif projectile:IsA("ParticleEmitter") then
+                projectile.Enabled = false
+            elseif projectile:IsA("Beam") or projectile:IsA("Trail") then
+                projectile.Enabled = false
+            end
+        end
+    end
+end
+
+-- Apply all optimizations automatically
+spawn(function()
+    ApplyFPSBoost()
+    HideSpellEffects()
+    if Settings.Misc.HideMaps then
+        MapHider.hideAllMapObjects()
+    end
+    if Settings.Misc.CleanWorkspace then
+        WorkspaceCleaner.cleanWorkspace()
+    end
+    
+    while true do
+        task.wait(3)
+        ApplyFPSBoost()
+        HideSpellEffects()
+        if Settings.Misc.HideMaps then
+            MapHider.hideAllMapObjects()
+        end
+        if Settings.Misc.CleanWorkspace then
+            WorkspaceCleaner.cleanWorkspace()
+        end
+    end
+end)
+
+-- Auto character selection
+repeat task.wait() until Player and Player.PlayerGui
+for i=0,5 do task.wait(.2)
+    if Player.PlayerGui:FindFirstChild("CharacterSelection") and not Character then
+        game:GetService("ReplicatedStorage"):WaitForChild("dataRemoteEvent"):FireServer({[1] = {[1] = "\1",[2] = {["\3"] = "select",["characterIndex"] = 1}},[2] = RemoteCodes["CharacterSelection"]})
+        game:GetService("ReplicatedStorage"):WaitForChild("dataRemoteEvent"):FireServer({[1] = {[1] = "\1"},[2] = RemoteCodes["Intro"]})
+    end
+end
+
+-- Setup mobile auto retry
+AutoRetry.setupMobileRetry()
+
+-- Name Hider
+spawn(function()
+    while true do task.wait()
+        if Character and Character:FindFirstChild("Head") and Character.Head:FindFirstChild("playerNameplate") and Player.PlayerGui:FindFirstChild("HUD") then
+            if Settings.Misc.NameHide then
+                Player.PlayerGui.HUD.Main.PlayerStatus.PlayerStatus.Portrait.Frame.ImageLabel.Visible = false
+                Player.PlayerGui.HUD.Main.PlayerStatus.PlayerStatus.PlayerName.Text = NameHideName
+                Character.Head.playerNameplate.PlayerName.Text = NameHideName
+                Character.Head.playerNameplate.Title.Text=NameHideTitle
+                if PlayerGui.PartyUi and PlayerGui.PartyUi.Frame and PlayerGui.PartyUi.Frame.PartyScreen then
+                    PlayerGui.PartyUi.Frame.PartyScreen.InfoFrame.PartyData.Owner.Text = "by ["..NameHideName.."]"
+                    PlayerGui.PartyUi.Frame.PartyScreen.InfoFrame.PartyData.PartyName.Text = NameHideName.." Party"
+                end
+                if PlayerGui.PartyUi and PlayerGui.PartyUi.Frame and PlayerGui.PartyUi.Frame.CreateScreen then
+                    PlayerGui.PartyUi.Frame.CreateScreen.DungeonInfo.Owner.Text = NameHideName
+                    PlayerGui.PartyUi.Frame.CreateScreen.DungeonInfo.PartyName.Text = NameHideName.." Party"
+                end
+            end
+        end
+    end    
+end)
+
+-- Rejoin when stuck
+spawn(function()
+    while true do task.wait(1)
+        if Settings.Misc.RejoinIfStuck then
+            if LastPlayerPos and Character and (LastPlayerPos - Character:GetPivot().p).Magnitude < 1 then
+                StuckTime = StuckTime + 1
+            elseif StuckTime == Settings.Misc.RejoinStuckDelay then
+                game:GetService("TeleportService"):Teleport(game.PlaceId,Player)
+            else
+                StuckTime = 0
+            end
+        end
+    end
+end)
+
+-- Enhanced Auto Start and Retry System with Mouse Simulation
+spawn(function()
+    while true do task.wait(0.5)
+        -- Auto click Start button when visible
+        if Player.PlayerGui:FindFirstChild("HUD") and Player.PlayerGui.HUD:FindFirstChild("Mobile") then
+            local startButton = Player.PlayerGui.HUD.Mobile.StartButton
+            if startButton and startButton.Visible then
+                MouseSimulator.simulateMouseClick(startButton)
+                print("[Auto Start] Clicked Start Button with mouse simulation")
+            end
+        end
+        
+        -- Auto click Retry button when retry vote is visible
+        if Player.PlayerGui:FindFirstChild("RetryVote") and Player.PlayerGui.RetryVote.Enabled then
+            if Settings.Misc.AutoRetry then
+                MouseSimulator.clickRetryWithMouseSimulation()
+            end
+        end
+    end
+end)
+
+-- Main Auto Farm Loop
+spawn(function()
+    while true do task.wait(.05)
+        -- Auto create best dungeon
+        if workspace:FindFirstChild("CharacterSelectScene") and Settings.Dungeon.EnabledBest then
+            local DunArgs = {[1] = {[1] = {[1] = "\1",[2] = {["\3"] = "PlaySolo",["partyData"] = {
+                ["difficulty"] = BestDifficulty,
+                ["mode"] = "Normal",
+                ["dungeonName"] = BestDungeon,
+                ["tier"] = 1,
+            }}},[2] = RemoteCodes["PartySystem"]}}
+            game:GetService("ReplicatedStorage"):WaitForChild("dataRemoteEvent"):FireServer(unpack(DunArgs))
+            task.wait(2)
+        end
+        
+        -- Auto Farm
+        if not workspace:FindFirstChild("CharacterSelectScene") and Settings.AutoFarm.Enabled and Character == Player.Character and Character:FindFirstChild("HumanoidRootPart") then
+            if Player.PlayerGui.HUD.Main.StartButton.Visible == true or (Player.PlayerGui.RaidReadyCheck and Player.PlayerGui.RaidReadyCheck.Enabled == true) then
+                game:GetService("ReplicatedStorage").dataRemoteEvent:FireServer({[1] = {[utf8.char(3)] = "vote",["vote"] = true},[2] = utf8.char(28)})
+                if game:GetService("ReplicatedStorage"):FindFirstChild("remotes") and game:GetService("ReplicatedStorage").remotes:FindFirstChild("changeStartValue") then
+                    game:GetService("ReplicatedStorage").remotes.changeStartValue:FireServer()
+                end
+                game:GetService("ReplicatedStorage").dataRemoteEvent:FireServer(unpack({[1] = {["\3"] = "raidReady"},[2] = RemoteCodes["DungeonHandler"]}))        
+                if game:GetService("ReplicatedStorage"):FindFirstChild("Utility") then
+                    game:GetService("ReplicatedStorage"):WaitForChild("Utility"):WaitForChild("AssetRequester"):WaitForChild("Remote"):InvokeServer({[1] = "ui",[2] = "raidTimeLeftGui"})
+                end
+            end
+            if Settings.AutoFarm.UseSkills then
+                Functions:DoSkills(20)
+            end
+            if Settings.Misc.GetGreggCoin and GreggCoin and RealCoin ~= nil then
+                Functions:Teleport(RealCoin:GetPivot()-Vector3.new(0,Settings.AutoFarm.Distance*2,0))
+                GreggCoin = false;RealCoin=nil
+            end
+            local Enemy = Functions:GetClosestEnemy()
+            if GreggCoin == false and Enemy ~= nil then
+                Functions:Teleport(Functions:GetClosestEnemy():GetPivot())
+            end
+        end
+    end 
+end)
+
+-- Additional connections
+workspace.ChildAdded:Connect(function(child)
+    if child:IsA("Part") and child.Name == "pulseWavesWave" then
+        child:Destroy()
+    elseif child:IsA("MeshPart") and child.Name == "groundAura" then
+        child:Destroy()
+    elseif child:IsA("Model") and child.Name == "pulseWavesHitbox" then
+        child:Destroy()
+    end
+end)
+
+Player.PlayerGui.cutscene.Changed:Connect(function(change)
+    if change == "Enabled" then
+        game:GetService("ReplicatedStorage").dataRemoteEvent:FireServer({[1] = {["\3"] = "skip"},[2] = RemoteCodes["Cutscene"]})        
+    end
+end)
+
+workspace.ChildAdded:Connect(function(child)
+    if child.Name == "Coin" then
+        GreggCoin = true;RealCoin = child
+    end
+end)
+
+game:GetService("GuiService").ErrorMessageChanged:Connect(function()
+    game:GetService("TeleportService"):Teleport(game.PlaceId,Player)
+end)
+
+-- Initialize
+task.spawn(function()
+    repeat task.wait() until Character:FindFirstChild("HumanoidRootPart") and Player.PlayerGui:FindFirstChild("HUD")
+    Functions:GetBestDungeon()
+    
+    print("==========================================")
+    print("[Auto Farm] Loaded Successfully!")
+    print("[Auto Farm] All Features Auto-Enabled:")
+    print("- Auto Farm & Best Dungeon")
+    print("- Mouse Simulation Auto Retry")
+    print("- Map Hiding System")
+    print("- Workspace Cleaning (preserves map parts/baseplates)")
+    print("- FPS Boost & Spell Hiding")
+    print("- Name Hider")
+    print("- Auto Start & Retry Button Clicker")
+    print("==========================================")
+end)
+
+-- Auto re-execute on teleport
+if queue_on_teleport then
+    queue_on_teleport([[
+        wait(5)
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/your-repo/main.lua"))()
+    ]])
+end
